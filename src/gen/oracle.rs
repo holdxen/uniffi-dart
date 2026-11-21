@@ -676,6 +676,12 @@ impl<T: AsType> AsCodeType for T {
             Type::Map { key_type, value_type, .. } => {
                 Box::new(compounds::MapCodeType::new(self.as_type(), *key_type, *value_type))
             }
+            // `Box<T>` is a scaffolding-only wrapper; bindings treat it as T (0.32+).
+            Type::Box { inner_type } => inner_type.as_codetype(),
+            // `Set<T>` (HashSet) was added in 0.32; wire format matches sequences.
+            Type::Set { inner_type } => {
+                Box::new(compounds::SetCodeType::new(self.as_type(), *inner_type))
+            }
             Type::Enum { name, .. } => Box::new(enums::EnumCodeType::new(name)),
             Type::Record { name, .. } => Box::new(records::RecordCodeType::new(name)),
             Type::CallbackInterface { name, .. } => {
