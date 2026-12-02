@@ -2,6 +2,34 @@
 
 All notable changes to uniffi-dart will be documented in this file.
 
+## v0.4.0+v0.33.0
+
+### Breaking changes
+
+- **BREAKING**: Upgrade uniffi-rs from v0.32.2 to v0.33.0. Downstream crates
+  targeting 0.32.x must move to 0.33.x as well.
+
+### Changes
+
+- Migrate to the new `BindgenLoader` API. uniffi-bindgen 0.33 removed the
+  `BindingGenerator` trait, `GenerationSettings`, `generate_external_bindings`,
+  `library_mode::generate_bindings` and `CrateConfigSupplier`. Generation now
+  loads metadata via `BindgenLoader` backed by `BindgenPaths` (cargo-metadata
+  layer) and `GlobalConfig`, then renders components directly. The public
+  `generate_dart_bindings` / `generate_dart_bindings_with_options` signatures
+  are unchanged for downstream callers.
+- `--config` overrides now use uniffi 0.33's global config format
+  (`[defaults]`, `[crates.<name>]`, `[crate-roots]`) instead of the old flat
+  per-crate override.
+- Crate version bumped to 0.4.0 (breaking uniffi-rs major bump).
+
+### Testing
+
+- The existing `library_config` fixture now guards the rewritten config path:
+  library mode still reads each crate's `uniffi.toml` through the new
+  `BindgenPaths` + `GlobalConfig` + `BindgenLoader::load_components` flow.
+- Full suite passes on 0.33.0: 41/41 tests.
+
 ## v0.3.0+v0.32.2
 
 ### Breaking changes
