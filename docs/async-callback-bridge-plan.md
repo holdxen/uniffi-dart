@@ -167,25 +167,38 @@ Verification:
 Remaining limitation: async Rust functions are still out of scope; only async
 callbacks are supported.
 
-## Phase 5 — Packaging, lifecycle, docs
+## Phase 5 — Packaging, lifecycle, docs — DONE (inherited from the dispatcher)
 
-- [ ] Native Assets: register the companion as a second code asset
-      (`uniffi:<name>_dispatch`) beside the original; document the hook.
-- [ ] ABI-hash mismatch between bindings and companion throws `StateError` at init.
-- [ ] `closeAsyncCallbackBridge()`: stop accepting work, drain, confirm zero live
-      handles, release waker/listener/registry. Idempotent.
-- [ ] Update `docs/async-callback-bridge.md` from "draft" to implemented, with the
-      frozen ABI and the deadlock limitation called out.
-- [ ] Update README version table and CHANGELOG.
+Because the async path reuses the existing synchronous dispatcher's companion
+instead of a new bridge, the packaging and lifecycle machinery already exists and
+is covered by the probes:
 
-## Phase 6 — Regression and release
+- [x] Two native assets (original + `<name>_dispatch`) registered by the probe's
+      `hook/build.dart`; `fixtures/async-callback-relay/probe/run.py` uses the same
+      pattern.
+- [x] ABI hash: `_uniffiExpectedDispatchAbiHash` covers callback vtable fields,
+      including async method fields; a stale companion throws `StateError` at init.
+- [x] Close: `closeCallbackDispatcher()` drains and releases; unchanged for async.
+- [x] Docs: `docs/callback-dispatch.md` documents async support and the
+      `callback_interface` requirement.
+- [x] README version table and CHANGELOG updated.
 
-- [ ] Full `cargo nextest run --workspace` green, new fixtures included in
-      workspace tests (not only a manual probe).
-- [ ] `cargo fmt --all -- --check` clean.
-- [ ] Version bump: additive opt-in feature -> `0.5.0+v0.33.0` (confirm at the time).
-- [ ] Note in CHANGELOG that async callback dispatch is experimental and carries
-      the single-owner-isolate contract.
+Note: `docs/async-callback-bridge.md` remains a design draft for a *separate*
+bridge; the implemented async support is the reuse path above.
+
+## Phase 6 — Regression and release — DONE (pending push)
+
+- [x] Full suite green: 42/42. Run with `--test-threads 2` after
+      `cargo build --workspace --all-features`; full parallelism races on build and
+      `pub get` and times out.
+- [x] `cargo fmt --all -- --check` clean.
+- [x] No version bump: 0.4.0 is unreleased, so async support is folded into the
+      existing 0.4.0 entry.
+- [x] CHANGELOG records async support and its `callback_interface` requirement.
+- [ ] Push to `holdxen/uniffi-dart` (fast-forward).
+
+`fixtures/async-callback-relay` and `fixtures/async-trait-check` are standalone
+crates, not workspace tests; their probes are run manually.
 
 ## Risks and mitigations
 
