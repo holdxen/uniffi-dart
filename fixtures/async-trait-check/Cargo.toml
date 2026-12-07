@@ -1,0 +1,14 @@
+[package]
+name = "async_trait_check"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["lib"]
+
+[dependencies]
+uniffi = "0.33.0"
+async-trait = "0.1"
+
+[workspace]

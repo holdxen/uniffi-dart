@@ -140,26 +140,36 @@ they need the future path.
 Exit criteria met for sync: generated code handles long-lived sync callbacks and
 coexists with ordinary objects.
 
-## Phase 4 — Generator integration: async path
+## Phase 4 — Async support — BLOCKED on a trait-kind decision
 
-The highest-risk phase; the Rust-side future lifetime is the main hazard.
+Investigation found a hard constraint in uniffi 0.33 itself:
 
-- [ ] Proxy for an `async` method enqueues and returns an `UniffiForeignFuture`
-      backed by a pending entry; `complete` resolves it through the existing
-      future machinery in `src/gen/types.rs`.
-- [ ] Free/cancel path: dropping the future frees the pending entry without leaking
-      the queue slot.
-- [ ] Dart pump handles async methods with `.then(complete)` / `onError(complete)`
-      and never blocks `drain`.
-- [ ] Guard `drain` against reentrancy (`bool _draining`).
+- **`foreign` traits (`#[uniffi::export(foreign)]` / legacy `with_foreign`) do not
+  support `async` methods.** `uniffi_macros` only applies `async_trait_annotation`
+  in the `callback_interface_only` branch (`export/callback_interface.rs`); the
+  `export/trait_interface.rs` path has no async handling. Adding `async fn` to a
+  `with_foreign` trait fails to compile (not dyn compatible, E0038/E0195).
+- **Legacy `callback_interface` (`#[uniffi::export(callback_interface)]` or UDL
+  `callback interface { [Async] ... }`) does support `async`**, provided the trait
+  also carries `#[async_trait::async_trait]`. Verified in
+  `fixtures/async-trait-check/` (compiles against uniffi 0.33.0).
 
-Verification:
+Consequence: a mixed sync+async trait must be written as `callback_interface`
+(Box-based), not `export(foreign)` (Arc-based). That is a different object model
+and changes the Rust API shape.
 
-- [ ] Phase 1's async cases reproduce from generated code.
-- [ ] Concurrency test: async and sync methods interleaved from multiple threads.
-- [ ] No leak: pending map and queue empty after the run.
+Next steps, once the trait kind is decided:
 
-Exit criteria: mixed sync+async trait, generated, passes the full matrix.
+- [ ] Drop the `has_async_callback_interface_definition()` rejection in
+      `dispatch::validate` and check whether the existing proxy forwards the async
+      entry (which registers a foreign future and returns immediately).
+- [ ] Verify the async future's multi-stage FFI (`future_init`/`poll`/`free`) stays
+      thread-consistent under `dispatch_*` worker execution.
+- [ ] Build a `callback_interface` + `async` probe; confirm `complete` resolves the
+      Dart future and no pending entries leak.
+
+Exit criteria unchanged; currently blocked on choosing `callback_interface` over
+`export(foreign)` for async traits.
 
 ## Phase 5 — Packaging, lifecycle, docs
 
