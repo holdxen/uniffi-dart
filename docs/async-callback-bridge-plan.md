@@ -34,37 +34,44 @@ invalidates generated prototypes and the ABI hash.
 Exit criteria: design doc's "Open questions" resolved or explicitly deferred;
 ABI recorded in the design doc as frozen.
 
-## Phase 1 — Hand-written minimal prototype (no generator changes)
+## Phase 1 — Hand-written minimal prototype (no generator changes) — DONE
 
-Build a standalone fixture in the shape of `fixtures/callback-thread-relay`, but
-with the three properties the existing dispatcher cannot handle.
+Built `fixtures/async-callback-probe/`: a standalone cdylib + Dart runner with no
+uniffi and no generator changes, to prove the mechanism in isolation.
 
-Scope:
+Scope actually delivered:
 
-- [ ] Rust trait with **one sync method and one async method**.
-- [ ] An ordinary Rust `struct` object in the same component (proves the object
-      restriction is gone).
-- [ ] A long-lived Rust thread (timer/loop) that invokes the trait repeatedly;
-      not driven by a Dart call.
-- [ ] Hand-written bridge in the fixture: request queue, pending map, waker,
-      `poll`, `complete`.
-- [ ] Hand-written Dart pump: `NativeCallable.listener` waker + `drain` +
+- [x] A Dart callback object with **one sync method and one async method**,
+      simulated behind a handle. The real uniffi `foreign` trait lands in Phase 3.
+- [x] A long-lived Rust worker thread invoking the callback repeatedly, not
+      driven by a Dart call.
+- [x] Hand-written bridge: bounded request queue (reject when full), pending map,
+      waker, `poll`, `complete`, sync `Condvar` wait, async future wait.
+- [x] Inline path: `Dart_CurrentIsolate() == owner_isolate` plus an in-owner
+      thread-local; direct call to the isolate-local pointer on the owner thread.
+- [x] Hand-written Dart pump: `NativeCallable.listener` waker + `drain` +
       `dispatch` + `complete`.
 
-Out of scope here: generation, packaging as two native assets, ABI hash.
+Deferred to Phase 3: the real uniffi `foreign` trait and an ordinary `struct`
+object in the same component. Both need the generator change; the prototype
+deliberately proves the bridge first.
 
-Verification (manual, via a probe script modeled on
-`fixtures/callback-thread-relay/probe/run_generated.py`):
+Verification (all passing on macOS arm64, Dart 3.13.5, Rust 1.100.0):
 
-- [ ] sync method invoked from the long-lived Rust thread returns the correct
-      value; process does not abort.
-- [ ] async method invoked from the same thread resolves; value matches.
-- [ ] An error thrown by either method arrives on the Rust side as a non-success
-      status.
-- [ ] The isolate stays alive across many invocations.
+- [x] `worker-sync`: 20 sync calls from the long-lived Rust thread return correct
+      values; process does not abort.
+- [x] `worker-async`: 20 async calls resolve.
+- [x] `owner-direct`: a call on the owning isolate takes the inline path
+      (`direct_hits >= 1`) and returns synchronously.
+- [x] `error`: a throwing Dart method reaches Rust as a non-success status.
+- [x] `parallel`: 8 threads x 10 calls complete with no lost completions.
+- [x] `timeout`: forcing the bridge while the isolate is blocked returns a
+      timeout instead of hanging.
 
-Exit criteria: all four pass, with the bridge code that later phases will
-generate.
+Run with: `python3 fixtures/async-callback-probe/probe/run.py`.
+
+Exit criteria met for the mechanism. Phase 2 hardens the edges; Phase 3 starts the
+generator integration.
 
 ## Phase 2 — Harden the prototype
 

@@ -1,0 +1,14 @@
+[package]
+name = "async_callback_probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+
+# Standalone prototype: keep it out of the workspace so it never affects the
+# 41 fixture tests or the library build.
+[workspace]
