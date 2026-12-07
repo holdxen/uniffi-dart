@@ -169,11 +169,26 @@ Exit criteria: mixed sync+async trait, generated, passes the full matrix.
   behaviour exactly. The existing `callback_dispatch` code path is not modified.
 - Nothing is pushed to a branch until Phase 6 validation passes.
 
-## Decisions needed before Phase 1
+## Decisions frozen before Phase 1
 
-1. Timeout default for sync waiters (suggest 5s, configurable).
-2. Payload codec: reuse uniffi serialization (suggest yes).
-3. Method dispatch key: `method_index` (suggest yes).
-4. Whether v1 must support more than one owner isolate (suggest no).
-5. Whether the long-lived Rust thread has a bounded call rate — this affects
-   queue growth assumptions.
+Settled so Phase 1 can start without re-litigating them. Each can be reopened
+only through an explicit ABI change.
+
+1. **Sync-waiter timeout: fixed default 5s, configurable.** 5s covers normal
+   callbacks without letting a deadlock or a lost completion hang forever. Exposed
+   as a generation/runtime option; per-call override is out of v1 scope.
+2. **Payload codec: reuse uniffi's per-method serialization.** Arguments and
+   results travel as `RustBuffer` encoded by the existing `FfiConverter*` on both
+   sides. No custom wire format.
+3. **Method dispatch key: `method_index`.** A generation-time table fixes the
+   order. Reordering trait methods changes the ABI hash, so a stale companion
+   fails loudly at init instead of mis-dispatching.
+4. **Isolates: single owner per process per component in v1.** Multi-owner is a
+   v2 item; it needs endpoint-partitioned handles and routing.
+5. **Call rate: assume bounded, low-to-moderate.** The design targets
+   event-driven callers (timers, network, device events), on the order of a few
+   hundred calls per second at most. The request queue gets a hard upper bound
+   (suggest 10,000 entries); exceeding it is a hard error, never unbounded growth.
+   Unbounded high-frequency callers are out of v1 scope.
+
+Phase 0 is therefore closed; Phase 1 may start.

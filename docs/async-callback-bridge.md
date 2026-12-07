@@ -360,11 +360,17 @@ the async variant must pass.
 
 ## 12. Open questions
 
-- Payload codec: reuse uniffi's existing per-method serialization (preferred) vs a
-  compact custom format. Reuse keeps `FfiConverter*` available on both sides.
-- Method dispatch: `method_index` (stable order required at generation time) vs a
-  name hash (robust to reordering). Prefer `method_index` with a generated table.
-- Timeout policy for sync waiters: fixed default vs per-call override.
+Settled (recorded as the plan's "Decisions frozen before Phase 1"):
+
+- **Payload codec:** reuse uniffi's existing per-method serialization through
+  `RustBuffer` and `FfiConverter*`. No custom format.
+- **Method dispatch:** `method_index` against a generation-time table; reordering
+  changes the ABI hash and fails at init.
+- **Sync-waiter timeout:** fixed default 5s, configurable.
+- **Isolate count:** single owner per process per component in v1.
+
+Still open (does not block Phase 1):
+
 - Whether `async` completion should also be cancellable when the Rust future is
   dropped.
 - Whether to fold this into the existing dispatcher later (one companion library)
