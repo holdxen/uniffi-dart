@@ -30,11 +30,23 @@ final class AbRequest extends Struct {
 class Sink {
   int bytesCalls = 0;
 
-  /// Synchronous method: returns arg + 1, throws on 0.
+  /// Synchronous method: returns arg + 1, throws on 0, and re-enters Rust on 99.
   int bytes(int arg) {
     bytesCalls++;
     if (arg == 0) {
       throw StateError('zero is rejected');
+    }
+    if (arg == 99) {
+      final status = calloc<Int32>();
+      try {
+        final inner = globalBridge!.reenter(1, 5, status);
+        if (status.value != 0) {
+          throw StateError('reenter failed: ${status.value}');
+        }
+        return inner + 1;
+      } finally {
+        calloc.free(status);
+      }
     }
     return arg + 1;
   }
@@ -50,6 +62,9 @@ class Sink {
 }
 
 final Sink sink = Sink();
+final Map<int, Sink> handles = {1: sink};
+bool paused = false;
+Bridge? globalBridge;
 
 /// Isolate-local callback pointer (equivalent to Pointer.fromFunction). Legal
 /// only on this isolate's thread; Rust must not call it from a worker.
@@ -82,6 +97,9 @@ typedef _CompleteDart = void Function(int callId, int status, int value);
 typedef _OnOwnerNative = Uint64 Function(Uint64, Uint64, Pointer<Int32>);
 typedef _OnOwnerDart = int Function(int, int, Pointer<Int32>);
 
+typedef _DeadlockNative = Uint64 Function(Uint64, Pointer<Int32>);
+typedef _DeadlockDart = int Function(int, Pointer<Int32>);
+
 typedef _StartWorkerNative = Int32 Function(Uint32, Uint64, Uint64);
 typedef _StartWorkerDart = int Function(int, int, int);
 
@@ -104,6 +122,10 @@ class Bridge {
       lib.lookupFunction<_OnOwnerNative, _OnOwnerDart>('ab_call_on_owner');
   late final _OnOwnerDart invokeForced =
       lib.lookupFunction<_OnOwnerNative, _OnOwnerDart>('ab_invoke_forced');
+  late final _OnOwnerDart reenter =
+      lib.lookupFunction<_OnOwnerNative, _OnOwnerDart>('ab_reenter');
+  late final _DeadlockDart deadlockShape =
+      lib.lookupFunction<_DeadlockNative, _DeadlockDart>('ab_deadlock_shape');
   late final _StartWorkerDart startWorker =
       lib.lookupFunction<_StartWorkerNative, _StartWorkerDart>('ab_start_worker');
   late final _ParallelDart startParallel =
@@ -131,29 +153,36 @@ class Bridge {
       return false;
     }
     setDirect(_direct);
+    globalBridge = this;
     return true;
   }
 
   void drain() {
+    if (paused) return;
     final req = calloc<AbRequest>();
     try {
       while (poll(req) == 1) {
-        dispatch(req.ref.callId, req.ref.method, req.ref.arg);
+        dispatch(req.ref.callId, req.ref.handle, req.ref.method, req.ref.arg);
       }
     } finally {
       calloc.free(req);
     }
   }
 
-  void dispatch(int callId, int method, int arg) {
+  void dispatch(int callId, int handle, int method, int arg) {
+    final target = handles[handle];
+    if (target == null) {
+      complete(callId, 2, 0); // stale handle
+      return;
+    }
     if (method == 0) {
       try {
-        complete(callId, 0, sink.bytes(arg));
+        complete(callId, 0, target.bytes(arg));
       } catch (_) {
         complete(callId, 1, 0);
       }
     } else {
-      sink.checked(arg).then(
+      target.checked(arg).then(
         (v) => complete(callId, 0, v),
         onError: (_) => complete(callId, 1, 0),
       );
@@ -232,6 +261,71 @@ Future<void> main(List<String> args) async {
       } finally {
         calloc.free(status);
       }
+
+    case 'retained':
+      bridge.setTimeoutMs(5000);
+      bridge.startWorker(0, 5, 20);
+      await _waitFor(() => bridge.ok() >= 5, 10000);
+      if (bridge.ok() < 5) _fail('retained: first batch ok=${bridge.ok()}');
+      bridge.stopWorker();
+      bridge.startWorker(0, 5, 20);
+      await _waitFor(() => bridge.ok() >= 10, 10000);
+      if (bridge.ok() < 10) _fail('retained: second batch ok=${bridge.ok()}');
+      bridge.stopWorker();
+
+    case 'stale':
+      bridge.setTimeoutMs(2000);
+      handles.remove(1);
+      try {
+        bridge.startWorker(0, 5, 5);
+        await _waitFor(() => bridge.err() >= 5, 10000);
+        if (bridge.err() < 5) _fail('stale: err=${bridge.err()}');
+      } finally {
+        handles[1] = sink;
+        bridge.stopWorker();
+      }
+
+    case 'reentrant':
+      bridge.setTimeoutMs(5000);
+      final status = calloc<Int32>();
+      try {
+        final value = bridge.callOnOwner(1, 99, status);
+        if (status.value != 0) _fail('reentrant: status=${status.value}');
+        if (value != 7) _fail('reentrant: value=$value');
+        if (bridge.directHits() < 2) _fail('reentrant: inline count=${bridge.directHits()}');
+      } finally {
+        calloc.free(status);
+      }
+
+    case 'stalled':
+      bridge.setTimeoutMs(300);
+      paused = true;
+      try {
+        bridge.startWorker(0, 3, 10);
+        await _waitFor(() => bridge.err() >= 3, 15000);
+        if (bridge.err() < 3) _fail('stalled: err=${bridge.err()}');
+      } finally {
+        paused = false;
+        bridge.stopWorker();
+      }
+
+    case 'deadlock-shape':
+      bridge.setTimeoutMs(300);
+      final status = calloc<Int32>();
+      try {
+        final value = bridge.deadlockShape(41, status);
+        if (status.value != 4) _fail('deadlock-shape: status=${status.value}');
+        if (value != 0) _fail('deadlock-shape: value=$value');
+      } finally {
+        calloc.free(status);
+      }
+
+    case 'stress':
+      bridge.setTimeoutMs(5000);
+      bridge.startParallel(16, 20);
+      await _waitFor(() => bridge.ok() >= 320, 60000);
+      if (bridge.ok() < 320) _fail('stress: ok=${bridge.ok()}');
+      if (bridge.err() != 0) _fail('stress: err=${bridge.err()}');
 
     default:
       _fail('unknown case: $caseName');

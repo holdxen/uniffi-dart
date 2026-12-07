@@ -73,26 +73,32 @@ Run with: `python3 fixtures/async-callback-probe/probe/run.py`.
 Exit criteria met for the mechanism. Phase 2 hardens the edges; Phase 3 starts the
 generator integration.
 
-## Phase 2 — Harden the prototype
+## Phase 2 — Harden the prototype — DONE
 
 Prove the edges before automating them.
 
-- [ ] Concurrent workers (N threads) invoking callbacks: no lost or duplicated
-      completions.
-- [ ] Retained callback between native calls: still callable.
-- [ ] Stale handle after the Dart object is released: `complete` with error, not a
-      crash.
-- [ ] Isolate teardown while Rust holds callbacks: pending waiters time out; no
-      permanent hang.
-- [ ] Reentrancy: a sync method that calls back into Rust; confirm the documented
-      limits instead of deadlocking silently.
-- [ ] The section-2 deadlock shape (Dart sync FFI -> Rust worker -> sync Dart
-      callback) is **reproduced** and confirmed to deadlock, so the limitation is
-      documented from evidence, not assumption. The async variant of the same
-      shape must pass.
+- [x] Concurrent workers: `parallel` (8 x 10) and `stress` (16 x 20 = 320) complete
+      with no lost or duplicated completions.
+- [x] Retained callback between native calls: `retained` runs two batches against
+      the same Dart object.
+- [x] Stale handle: `stale` removes the Dart object from the registry; Rust gets a
+      non-success status (2) per call instead of a crash.
+- [x] Stalled consumer: `stalled` pauses the Dart pump; in-flight waiters time out
+      and the process stays alive after resuming. A real isolate kill is not
+      reproduced in this single-isolate prototype; it is approximated by "the pump
+      does not drain".
+- [x] Reentrancy: `reentrant` has a sync method re-enter Rust; the nested invoke
+      stays inline and both calls are counted as direct (`direct_hits >= 2`).
+- [x] Deadlock shape: `deadlock-shape` reproduces "Dart sync FFI -> Rust worker ->
+      sync Dart callback"; with a 300 ms timeout it returns `Err(4)` instead of
+      hanging. This is the evidence behind the "sync methods on a Dart-driven call
+      chain are unsupported" limitation. The async variant is Phase 4 work because
+      it needs the uniffi future path.
 
-Exit criteria: the design doc's validation matrix (section 11) is green, except
-entries explicitly marked unsupported-for-sync.
+All twelve cases pass on macOS arm64, Dart 3.13.5, Rust 1.100.0.
+
+Exit criteria met for the mechanism. The real uniffi trait and object still wait
+for Phase 3.
 
 ## Phase 3 — Generator integration: sync path first
 

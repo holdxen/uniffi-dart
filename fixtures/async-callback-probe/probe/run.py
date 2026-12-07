@@ -43,6 +43,12 @@ cases = [args.case] if args.case else [
     "error",
     "parallel",
     "timeout",
+    "retained",
+    "stale",
+    "reentrant",
+    "stalled",
+    "deadlock-shape",
+    "stress",
 ]
 
 failed = False

@@ -395,6 +395,42 @@ pub extern "C" fn ab_invoke_forced(handle: u64, arg: u64, out_status: *mut i32) 
     }
 }
 
+/// Called from a Dart method to re-enter Rust: the nested invoke must stay
+/// inline because we are still on the owning isolate.
+#[no_mangle]
+pub extern "C" fn ab_reenter(handle: u64, arg: u64, out_status: *mut i32) -> u64 {
+    match invoke_sync(handle, 0, arg) {
+        Ok(v) => {
+            unsafe { out_status.write(0) };
+            v
+        }
+        Err(e) => {
+            unsafe { out_status.write(e) };
+            0
+        }
+    }
+}
+
+/// The section-2 deadlock shape: a synchronous FFI call spawns a worker that
+/// invokes a synchronous Dart callback, then joins. Because the caller isolates
+/// itself, the callback cannot be pumped; with a timeout it returns `Err(4)`
+/// instead of hanging forever.
+#[no_mangle]
+pub extern "C" fn ab_deadlock_shape(arg: u64, out_status: *mut i32) -> u64 {
+    let worker = thread::spawn(move || invoke_sync(1, 0, arg));
+    let result = worker.join().unwrap_or(Err(6));
+    match result {
+        Ok(v) => {
+            unsafe { out_status.write(0) };
+            v
+        }
+        Err(e) => {
+            unsafe { out_status.write(e) };
+            0
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn ab_ok() -> u64 {
     state().lock().unwrap().ok
