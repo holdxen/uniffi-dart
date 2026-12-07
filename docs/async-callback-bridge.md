@@ -335,6 +335,10 @@ loudly.
 - `poll` called by a non-owner isolate -> reject (endpoint check) to avoid
   stealing requests.
 - Panic in a sync method -> `complete(call_id, 2, ...)`; never unwind across FFI.
+- Request queue at its hard upper bound -> reject at `enqueue`, never drop
+  silently: a `fn` method returns an error `RustCallStatus`, an `async` method
+  resolves its future with an error. Rejection is immediate (no blocking wait), so
+  a stalled or dead consumer cannot wedge a producer thread.
 
 ## 11. Validation plan (fixture matrix)
 
