@@ -1,0 +1,7 @@
+name: async_relay
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+dependencies:
+  ffi: ^2.0.1
+  hooks: any
+  code_assets: any

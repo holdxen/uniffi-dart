@@ -140,36 +140,36 @@ they need the future path.
 Exit criteria met for sync: generated code handles long-lived sync callbacks and
 coexists with ordinary objects.
 
-## Phase 4 — Async support — BLOCKED on a trait-kind decision
+## Phase 4 — Async support — BLOCKED on the async proxy design
 
-Investigation found a hard constraint in uniffi 0.33 itself:
+Two findings:
 
-- **`foreign` traits (`#[uniffi::export(foreign)]` / legacy `with_foreign`) do not
-  support `async` methods.** `uniffi_macros` only applies `async_trait_annotation`
-  in the `callback_interface_only` branch (`export/callback_interface.rs`); the
-  `export/trait_interface.rs` path has no async handling. Adding `async fn` to a
-  `with_foreign` trait fails to compile (not dyn compatible, E0038/E0195).
-- **Legacy `callback_interface` (`#[uniffi::export(callback_interface)]` or UDL
-  `callback interface { [Async] ... }`) does support `async`**, provided the trait
-  also carries `#[async_trait::async_trait]`. Verified in
-  `fixtures/async-trait-check/` (compiles against uniffi 0.33.0).
+1. **Trait kind**: only legacy `callback_interface` supports async (verified in
+   `fixtures/async-trait-check/`). `export(foreign)` / `with_foreign` reject async
+   (E0038/E0195). A mixed sync+async trait must be `callback_interface`
+   (Box-based), not `export(foreign)` (Arc-based).
+2. **The existing dispatcher cannot forward async calls.**
+   `fixtures/async-callback-relay/` reproduces a crash: uniffi's async callback
+   passes `outReturn: *mut UniffiForeignFuture` pointing at the **calling thread's
+   stack**. The dispatcher forwards the whole call (including that pointer) to the
+   owning isolate, which writes through it from another thread — undefined
+   behaviour, observed as a crash in `ForeignFutureDroppedCallbackStruct::drop`
+   during `foreign_async_call`.
 
-Consequence: a mixed sync+async trait must be written as `callback_interface`
-(Box-based), not `export(foreign)` (Arc-based). That is a different object model
-and changes the Rust API shape.
+So Phase 4 is not a `validate` tweak; it needs a dedicated async proxy:
 
-Next steps, once the trait kind is decided:
+- [ ] For each async vtable method, do **not** forward `outReturn`. Allocate the
+      foreign-future bookkeeping on the Rust side (pending entry keyed by
+      `call_id`), enqueue only the serializable arguments, and return the handle
+      immediately.
+- [ ] The Dart pump runs the async body and calls `complete(call_id, status,
+      result)`; the pending entry resolves the Rust future.
+- [ ] Free/cancel: dropping the Rust future releases the pending entry without
+      leaking the queue slot.
+- [ ] Keep sync methods on the existing forwarding path; only async needs the new
+      proxy.
 
-- [ ] Drop the `has_async_callback_interface_definition()` rejection in
-      `dispatch::validate` and check whether the existing proxy forwards the async
-      entry (which registers a foreign future and returns immediately).
-- [ ] Verify the async future's multi-stage FFI (`future_init`/`poll`/`free`) stays
-      thread-consistent under `dispatch_*` worker execution.
-- [ ] Build a `callback_interface` + `async` probe; confirm `complete` resolves the
-      Dart future and no pending entries leak.
-
-Exit criteria unchanged; currently blocked on choosing `callback_interface` over
-`export(foreign)` for async traits.
+Exit criteria unchanged; blocked on implementing the dedicated async proxy.
 
 ## Phase 5 — Packaging, lifecycle, docs
 
