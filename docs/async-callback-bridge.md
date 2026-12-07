@@ -139,6 +139,53 @@ Design decisions:
 - **Two waiting modes.** Synchronous methods block the calling Rust thread on a
   `Condvar`; `async` methods resolve a future. Both are keyed by `call_id`.
 
+### Inline fast path: calls already on the owning isolate
+
+A call whose current thread is the owning isolate's thread **must not** enter the
+queue. On that thread the original `Pointer.fromFunction` callback is legal to
+invoke directly (isolate-local permits synchronous calls on the registering
+isolate's thread). Routing it through the bridge would deadlock: the blocked
+thread is the isolate's own event loop, so `complete` can never be dispatched.
+The inline path is therefore a correctness requirement, not an optimisation.
+
+Detection reuses the dispatcher's existing two-condition check
+(`src/gen/dispatch/runtime.rs.txt::dispatch`):
+
+- `Dart_CurrentIsolate() == endpoint.owner_isolate` — isolate identity, not OS
+  thread id; or
+- a thread-local marker recording that the current thread is already serving this
+  endpoint, which keeps reentrant / nested calls on the inline path.
+
+When either holds, call the original callback pointer directly:
+
+```rust
+if on_owner_context(&ep) {
+    return (ep.original_bytes)(handle, value, out);   // original ABI, no bridge
+}
+```
+
+Properties:
+
+- Same ABI, same `RustBuffer` ownership, same `RustCallStatus` as the pre-bridge
+  call. No marshalling, no queue, no listener.
+- `async` methods also go inline: their entry point is a synchronous function
+  that registers the foreign future and returns immediately, so inline means
+  "call the entry, take the future, do not wait". The Dart `async` body keeps
+  running on the event loop and completes through the reverse completion call.
+- Never `block_on` the returned future on the owning isolate thread; that would
+  stall the very event loop the future depends on.
+
+Fallback: if `Dart_CurrentIsolate` is unavailable (no `Dart_InitializeApiDL`),
+fail endpoint creation (the existing dispatcher already returns 0 and Dart
+throws) rather than silently guessing, which would deadlock later.
+
+| Current thread | Method kind | Path |
+| --- | --- | --- |
+| owning isolate | `fn` | inline direct call, synchronous result |
+| owning isolate | `async fn` | inline entry call, future returned, no wait |
+| other thread | `fn` | bridge: enqueue + wake + block on `complete` |
+| other thread | `async fn` | bridge: wrap as future, resolve on `complete` |
+
 ## 5. ABI sketch (design only)
 
 All symbols are `extern "C"`, exported by the generated companion or the main
