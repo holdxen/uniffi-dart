@@ -140,36 +140,32 @@ they need the future path.
 Exit criteria met for sync: generated code handles long-lived sync callbacks and
 coexists with ordinary objects.
 
-## Phase 4 — Async support — BLOCKED on the async proxy design
+## Phase 4 — Async support — DONE
 
-Two findings:
+Root cause and fix:
 
-1. **Trait kind**: only legacy `callback_interface` supports async (verified in
-   `fixtures/async-trait-check/`). `export(foreign)` / `with_foreign` reject async
-   (E0038/E0195). A mixed sync+async trait must be `callback_interface`
-   (Box-based), not `export(foreign)` (Arc-based).
-2. **The existing dispatcher cannot forward async calls.**
-   `fixtures/async-callback-relay/` reproduces a crash: uniffi's async callback
-   passes `outReturn: *mut UniffiForeignFuture` pointing at the **calling thread's
-   stack**. The dispatcher forwards the whole call (including that pointer) to the
-   owning isolate, which writes through it from another thread — undefined
-   behaviour, observed as a crash in `ForeignFutureDroppedCallbackStruct::drop`
-   during `foreign_async_call`.
+- uniffi's async callback passes `outReturn: *mut ForeignFutureDroppedCallbackStruct`
+  pointing at the calling thread's stack, and Dart writes a `free` callback into
+  it. The generated `free` used `Pointer.fromFunction` (isolate-local), so when
+  Rust dropped the future on a worker thread it invoked an isolate-local pointer
+  and crashed in `ForeignFutureDroppedCallbackStruct::drop`.
+- Fix: generate `uniffiForeignFutureFreePointer` from `NativeCallable.listener`
+  instead. It is cross-thread safe, so the drop notification is posted to the
+  owning isolate rather than invoked inline.
+- `outReturn` staying on the caller's stack is fine: `dispatch` synchronises the
+  handoff (`tx.send`/`rx.recv` provides happens-before), so there is no data race.
+- `dispatch::validate` now allows async callback interfaces. Async Rust
+  *functions* (`iter_callables().is_async`) are still rejected.
 
-So Phase 4 is not a `validate` tweak; it needs a dedicated async proxy:
+Verification:
 
-- [ ] For each async vtable method, do **not** forward `outReturn`. Allocate the
-      foreign-future bookkeeping on the Rust side (pending entry keyed by
-      `call_id`), enqueue only the serializable arguments, and return the handle
-      immediately.
-- [ ] The Dart pump runs the async body and calls `complete(call_id, status,
-      result)`; the pending entry resolves the Rust future.
-- [ ] Free/cancel: dropping the Rust future releases the pending entry without
-      leaking the queue slot.
-- [ ] Keep sync methods on the existing forwarding path; only async needs the new
-      proxy.
+- [x] `fixtures/async-callback-relay/` probe: `async-background` and
+      `sync-background` both pass (long-lived Rust thread, mixed sync + async
+      callback interface).
+- [x] Full suite green (42 tests).
 
-Exit criteria unchanged; blocked on implementing the dedicated async proxy.
+Remaining limitation: async Rust functions are still out of scope; only async
+callbacks are supported.
 
 ## Phase 5 — Packaging, lifecycle, docs
 

@@ -50,11 +50,11 @@ pub fn validate(ci: &ComponentInterface) -> Result<()> {
     if ci.iter_external_types().next().is_some() {
         bail!("callback_dispatch does not yet support external component types");
     }
-    if ci.iter_callables().any(|c| c.is_async()) || ci.has_async_callback_interface_definition() {
-        bail!(
-            "callback_dispatch supports synchronous Rust APIs and synchronous Dart callbacks only"
-        );
+    if ci.iter_callables().any(|c| c.is_async()) {
+        bail!("callback_dispatch supports synchronous Rust APIs only");
     }
+    // Async callback interfaces are allowed: only the async entry is proxied, and
+    // the Rust future is completed through a cross-thread-safe completion.
     // Ordinary object types are allowed: their Dart -> Rust calls are proxied to a
     // worker by `dispatch_*`, but they never cross the callback vtable, so they do
     // not interact with callback routing.
@@ -387,7 +387,6 @@ mod tests {
     fn reject_async_and_callback_return_paths_before_generation() {
         for udl in [
             "namespace test { [Async] u32 work(); };",
-            "namespace test {}; callback interface Sink { [Async] u32 work(); };",
             "namespace test { boolean close_callback_dispatcher(); };",
             "namespace test { Sink echo(Sink sink); }; callback interface Sink { u32 work(); };",
             "namespace test {}; callback interface Sink { u32 work(); }; dictionary Holder { Sink value; };",

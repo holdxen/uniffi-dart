@@ -710,9 +710,17 @@ pub fn runtime_scaffolding(ci: &ComponentInterface) -> dart::Tokens {
                 }
             }
 
+            // The Rust future can be dropped on a worker thread, so the free
+            // callback must be cross-thread safe: use a listener, not an
+            // isolate-local Pointer.fromFunction.
+            final NativeCallable<Void Function(Uint64)>
+                _uniffiForeignFutureFreeCallable =
+                    NativeCallable<Void Function(Uint64)>.listener(
+                        _uniffiForeignFutureFree);
+
             final Pointer<NativeFunction<UniffiForeignFutureFree>>
                 uniffiForeignFutureFreePointer =
-                    Pointer.fromFunction<UniffiForeignFutureFree>(_uniffiForeignFutureFree);
+                    _uniffiForeignFutureFreeCallable.nativeFunction;
 
             final class UniffiForeignFuture extends Struct {
                 @Uint64()

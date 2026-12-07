@@ -33,6 +33,11 @@ All notable changes to uniffi-dart will be documented in this file.
   callback vtable, so they do not interact with callback routing.
 - The generated dispatch companion silences the `Atomic::fetch_update`
   deprecation on newer toolchains while keeping MSRV 1.85.
+- `callback_dispatch` now supports `async` methods on legacy `callback_interface`
+  traits. The generated `uniffiForeignFutureFreePointer` uses
+  `NativeCallable.listener` (cross-thread safe) instead of `Pointer.fromFunction`,
+  so dropping the Rust future on a worker thread no longer invokes an
+  isolate-local callback. Async Rust *functions* remain out of scope.
 
 ### Testing
 

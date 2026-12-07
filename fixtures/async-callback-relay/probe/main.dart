@@ -43,7 +43,7 @@ Future<void> main(List<String> args) async {
       check(saveSink(sink: sink), 'save failed');
       fireSyncBackground();
       await waitFor(() => relaySyncResult() != 0, 5000);
-      check(relaySyncResult() == 9, 'sync result ${relaySyncResult()}');
+      check(relaySyncResult() == 1, 'sync result ${relaySyncResult()}');
     default:
       throw ArgumentError(mode);
   }

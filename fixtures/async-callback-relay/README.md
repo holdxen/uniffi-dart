@@ -1,26 +1,25 @@
-# async-callback-relay (Phase 4 evidence)
+# async-callback-relay (Phase 4)
 
-This fixture reproduces the limitation that blocks async callback dispatch. It is
-**expected to crash**, so it is not wired into the workspace test suite.
+A legacy `callback_interface` with a sync (`bytes`) and an async (`delayed`) method,
+invoked from long-lived Rust threads through the callback dispatcher. This is the
+case uniffi 0.33 supports for async (`export(foreign)` traits cannot have async
+methods).
 
-What happens:
-
-- A legacy `callback_interface` with a sync (`bytes`) and an async (`delayed`)
-  method is invoked from a long-lived Rust thread.
-- uniffi's async callback passes `outReturn: *mut UniffiForeignFuture` pointing at
-  the **calling thread's stack**.
-- The existing dispatcher forwards the whole call (including that pointer) to the
-  owning isolate, which writes through it from another thread — undefined
-  behaviour. The observed failure is a crash in
-  `ForeignFutureDroppedCallbackStruct::drop` during `foreign_async_call`.
-
-Reproduce:
+Run:
 
 ```sh
-python3 probe/run.py --case async-background
+python3 probe/run.py
 ```
 
-A working async path needs a dedicated proxy that keeps the foreign-future
-bookkeeping on the Rust side (pending entry keyed by `call_id`) and lets Dart
-`complete` it, instead of forwarding `outReturn`. The sync method in the same
-fixture works; only async needs the new path.
+Both cases pass:
+
+- `async-background`: Rust spawns a thread, `block_on(delayed(7))`; Dart returns
+  107.
+- `sync-background`: Rust spawns a thread, calls `bytes([9])`; Dart returns 1.
+
+This fixture caught a real bug: the Rust future is dropped on the worker thread,
+and the generated `free` callback was isolate-local (`Pointer.fromFunction`),
+which crashed in `ForeignFutureDroppedCallbackStruct::drop`. Generating it from
+`NativeCallable.listener` makes the drop notification cross-thread safe. The
+`outReturn` pointer staying on the caller's stack is fine because the dispatcher
+synchronises the handoff.
