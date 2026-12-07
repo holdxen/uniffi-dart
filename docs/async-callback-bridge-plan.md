@@ -100,29 +100,45 @@ All twelve cases pass on macOS arm64, Dart 3.13.5, Rust 1.100.0.
 Exit criteria met for the mechanism. The real uniffi trait and object still wait
 for Phase 3.
 
-## Phase 3 — Generator integration: sync path first
+## Phase 3 — Generator integration: sync path first — DONE (reuse, not rewrite)
 
-Land the smallest generator change that reproduces the prototype, sync only.
+Investigation changed the plan. The existing synchronous dispatcher already pumps
+worker jobs from the listener (`uniffi_dispatch_drain` -> `Endpoint::pump`), so it
+already supports **long-lived background threads calling Dart synchronously** —
+the `retained` probe case proves it. Rewriting the bridge was unnecessary for the
+sync path.
 
-- [ ] Add opt-in config `async_callback_dispatch = true`, mutually exclusive with
-      the existing `callback_dispatch` (do not silently mix vtables).
-- [ ] Generate a companion crate (reuse `dispatch::write_native` scaffolding) that
-      hosts the queue, pending map, waker, `poll`, `complete`, and **proxy vtables**
-      whose field bodies enqueue + block instead of calling Dart directly.
-- [ ] Generate the Dart side: waker registration, pump, handle registry, request
-      encode / response decode for sync methods.
-- [ ] Relax `dispatch::validate` for this mode: allow ordinary `struct` objects
-      (their FFI path does not cross the callback bridge).
-- [ ] ABI hash covers the new symbols.
+The real blockers were two bugs:
 
-Verification:
+1. **Config shape**: the probe wrote `[bindings.dart] ...`, the pre-0.33 flat
+   format. uniffi 0.33 silently ignores it (it only warns) and expects
+   `[defaults.bindings.dart]`. So `callback_dispatch = true` never took effect and
+   the bindings used plain `Pointer.fromFunction`, which aborts when Rust calls
+   from a worker thread. This is very likely the user-facing root cause.
+2. **Object rejection**: `validate` rejected any ordinary object outright.
 
-- [ ] `cargo check --workspace` clean.
-- [ ] Existing 41 tests still pass (no regression to the current dispatcher).
-- [ ] A generated fixture reproduces Phase 1's sync cases.
+Changes:
 
-Exit criteria: sync trait methods work end-to-end from generated code, and the
-existing synchronous dispatcher is untouched.
+- [x] `dispatch::validate` no longer rejects ordinary `struct` objects. Their
+      Dart -> Rust calls are proxied to a worker, but never cross the callback
+      vtable, so routing is unaffected.
+- [x] New unit test `accepts_ordinary_objects_alongside_callbacks`.
+- [x] Probe config corrected to `[defaults.bindings.dart]`.
+- [x] Added a real `Accumulator` object and an `object` probe case.
+- [x] `#[allow(deprecated)]` on the companion's `next_id` so clippy passes on
+      newer toolchains while keeping MSRV 1.85.
+
+Verification (macOS arm64, Dart 3.13.5, Rust 1.100):
+
+- [x] `cargo test -p uniffi-dart --lib gen::dispatch` green (4 tests).
+- [x] Full probe green: 16 cases (incl. `object`, `retained`, `isolates`) plus 3
+      fault-injection controls, all as expected.
+
+Still deferred to Phase 4: `async` trait methods. `validate` still rejects them;
+they need the future path.
+
+Exit criteria met for sync: generated code handles long-lived sync callbacks and
+coexists with ordinary objects.
 
 ## Phase 4 — Generator integration: async path
 

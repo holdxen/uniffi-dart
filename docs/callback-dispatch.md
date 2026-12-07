@@ -13,9 +13,15 @@ callbacks and graceful shutdown has completed.** No downstream report of the ori
 Add this to the configuration used to generate your bindings:
 
 ```toml
-[bindings.dart]
+[defaults.bindings.dart]
 callback_dispatch = true
 ```
+
+With uniffi 0.33 the `--config` file is a *global* config: flat per-language
+tables live under `[defaults.bindings.<lang>]` (or `[crates.<name>.bindings.<lang>]`).
+The pre-0.33 `[bindings.dart]` shape is silently ignored — generation only warns —
+so `callback_dispatch` would appear enabled while the bindings still use
+`Pointer.fromFunction` and abort when Rust calls from a worker thread.
 
 Generation emits Dart wrappers and a standalone Rust crate under `uniffi_dispatch/`. The crate uses only Rust's standard library and supports Rust 1.85. Build it for the same architecture and platform as the original UniFFI library:
 
@@ -43,9 +49,9 @@ The generated probe includes a complete two-asset hook and tests the result as b
 
 ## Supported scope
 
-This version supports one component per generated package on 64-bit native targets, with synchronous Rust functions and synchronous Dart callback interfaces/traits. It handles worker/join calls, nested callbacks, retained callbacks between native calls, clone/free, declared callback errors and multiple Dart isolates using the same native library.
+This version supports one component per generated package on 64-bit native targets, with synchronous Rust functions, synchronous Dart callback interfaces/traits, and ordinary Rust object types alongside them (an object's Dart -> Rust calls are proxied to a worker but never cross the callback vtable). It handles worker/join calls, nested callbacks, retained callbacks between native calls, clone/free, declared callback errors and multiple Dart isolates using the same native library.
 
-Generation rejects async Rust APIs, async Dart callbacks, Rust object types, callback values returned to Dart, callback values nested in records/enums or passed through callback methods, and external component types. It also rejects direct callback enum/duration/timestamp/custom wire types until their existing converter mismatches are resolved. The companion refuses to compile for 32-bit targets. Until the fixed-width-handle work is integrated and validated here, Flutter Android builds must explicitly exclude `armeabi-v7a`, for example `flutter build apk --target-platform android-arm64,android-x64`. These limits are checked before producing a bridge that would silently use an unsupported ABI or lifetime path.
+Generation rejects async Rust APIs, async Dart callbacks, callback values returned to Dart, callback values nested in records/enums or passed through callback methods, and external component types. It also rejects direct callback enum/duration/timestamp/custom wire types until their existing converter mismatches are resolved. The companion refuses to compile for 32-bit targets. Until the fixed-width-handle work is integrated and validated here, Flutter Android builds must explicitly exclude `armeabi-v7a`, for example `flutter build apk --target-platform android-arm64,android-x64`. These limits are checked before producing a bridge that would silently use an unsupported ABI or lifetime path.
 
 Do not mix dispatched and ordinary bindings for the same Rust component in one process: UniFFI installs callback vtables process-wide. Each isolate using dispatched bindings gets its own copied Dart vtables and local handle registry. Native handles include routing through a process-wide registry, so two isolates can both allocate local handle 1 safely.
 

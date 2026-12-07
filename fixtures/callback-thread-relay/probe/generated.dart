@@ -122,6 +122,11 @@ Future<void> main(List<String> args) async {
       check(echoScalar(value: 42) == 42, 'scalar call');
       print('PASS generated $mode');
       return;
+    case 'object':
+      final accumulator = Accumulator(start: 10);
+      check(accumulator.value() == 10, 'object initial value');
+      check(accumulator.bump() == 11, 'object bump');
+      check(accumulator.value() == 11, 'object state');
     case 'owner-direct':
       check(saveSink(sink: sink), 'save failed');
       check(callSavedOnOwner() == 101 && sink.value == 101, 'owner callback');

@@ -22,6 +22,17 @@ All notable changes to uniffi-dart will be documented in this file.
   (`[defaults]`, `[crates.<name>]`, `[crate-roots]`) instead of the old flat
   per-crate override.
 - Crate version bumped to 0.4.0 (breaking uniffi-rs major bump).
+- `callback_dispatch` now works under 0.33's global config format. The fixture
+  probe and docs previously used the pre-0.33 `[bindings.dart]` shape, which 0.33
+  silently ignores (warn only); `callback_dispatch = true` was not applied and the
+  generated bindings still used `Pointer.fromFunction`, aborting when Rust called
+  from a worker thread. Use `[defaults.bindings.dart]` (or
+  `[crates.<name>.bindings.dart]`).
+- `callback_dispatch` now accepts ordinary Rust object types alongside callbacks.
+  An object's Dart -> Rust calls are proxied to a worker but never cross the
+  callback vtable, so they do not interact with callback routing.
+- The generated dispatch companion silences the `Atomic::fetch_update`
+  deprecation on newer toolchains while keeping MSRV 1.85.
 
 ### Testing
 

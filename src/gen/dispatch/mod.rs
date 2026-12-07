@@ -55,9 +55,9 @@ pub fn validate(ci: &ComponentInterface) -> Result<()> {
             "callback_dispatch supports synchronous Rust APIs and synchronous Dart callbacks only"
         );
     }
-    if ci.object_definitions().iter().any(|o| !o.has_callback_interface()) {
-        bail!("callback_dispatch does not yet support Rust object lifetimes; use a function API");
-    }
+    // Ordinary object types are allowed: their Dart -> Rust calls are proxied to a
+    // worker by `dispatch_*`, but they never cross the callback vtable, so they do
+    // not interact with callback routing.
     for record in ci.record_definitions() {
         if record.fields().iter().any(|f| has_callback(&f.as_type())) {
             bail!("callback_dispatch does not yet support callback values inside records");
@@ -388,13 +388,21 @@ mod tests {
         for udl in [
             "namespace test { [Async] u32 work(); };",
             "namespace test {}; callback interface Sink { [Async] u32 work(); };",
-            "namespace test {}; interface Object { constructor(); };",
             "namespace test { boolean close_callback_dispatcher(); };",
             "namespace test { Sink echo(Sink sink); }; callback interface Sink { u32 work(); };",
             "namespace test {}; callback interface Sink { u32 work(); }; dictionary Holder { Sink value; };",
         ] {
             assert!(validate(&component(udl)).is_err(), "accepted unsupported API: {udl}");
         }
+    }
+    #[test]
+    fn accepts_ordinary_objects_alongside_callbacks() {
+        validate(&component(
+            "namespace test { u32 use_obj(Object obj, Sink sink); }; \
+             interface Object { constructor(); u32 value(); }; \
+             callback interface Sink { u32 work(); };",
+        ))
+        .unwrap();
     }
     #[test]
     fn accepts_sync_callback_inputs_but_rejects_incompatible_direct_wire_types() {

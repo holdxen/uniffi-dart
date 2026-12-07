@@ -68,6 +68,29 @@ pub trait Sink: Send + Sync {
     fn checked(&self, value: u32) -> Result<u32, CallbackError>;
 }
 
+/// Ordinary Rust object living beside the callback trait. Its Dart -> Rust calls
+/// never cross the callback vtable, so the dispatcher must accept it.
+#[derive(uniffi::Object)]
+pub struct Accumulator {
+    value: AtomicU64,
+}
+
+#[uniffi::export]
+impl Accumulator {
+    #[uniffi::constructor]
+    pub fn new(start: u64) -> Arc<Self> {
+        Arc::new(Self { value: AtomicU64::new(start) })
+    }
+
+    pub fn bump(&self) -> u64 {
+        self.value.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub fn value(&self) -> u64 {
+        self.value.load(Ordering::SeqCst)
+    }
+}
+
 #[uniffi::export]
 pub fn call_bytes_direct(sink: Arc<dyn Sink>) -> u64 {
     sink.bytes(vec![42])

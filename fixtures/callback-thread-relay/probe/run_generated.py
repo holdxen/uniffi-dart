@@ -61,7 +61,9 @@ companion = prefix + 'callback_thread_relay_dart_dispatch' + suffix
 generator = target / 'debug' / ('uniffi_bindgen_dart.exe' if os.name == 'nt' else 'uniffi_bindgen_dart')
 run('build', ['cargo','+'+args.toolchain,'build','-p','uniffi-dart','-p','callback_thread_relay','--features','uniffi-dart/binary'])
 config = output / 'uniffi.toml'
-config.write_text('[bindings.dart]\npackage_name = "relay_probe"\ncdylib_name = "callback_thread_relay"\ncallback_dispatch = true\n')
+# uniffi 0.33 expects a global config: flat per-language tables must live under
+# [defaults.bindings.<lang>]. The old [bindings.dart] shape is ignored.
+config.write_text('[defaults.bindings.dart]\npackage_name = "relay_probe"\ncdylib_name = "callback_thread_relay"\ncallback_dispatch = true\n')
 package = output / 'package'
 run('generate', [generator, '--library', target/'debug'/library, '--out-dir', package, '--config', config, '--no-format'])
 run('companion-build', ['cargo','+'+args.toolchain,'build','--manifest-path', package/'uniffi_dispatch/Cargo.toml'])
@@ -92,7 +94,7 @@ if args.aot:
     run('aot-build', [args.dart,'build','cli','--target','probe.dart','-o','aot'],cwd=package)
     runtime = [package/'aot/bundle/bin'/('probe.exe' if os.name=='nt' else 'probe')]
 else: runtime = [args.dart,'run','probe.dart']
-for case in ['no-callback','owner-direct','thread-local-drop','direct','thread','parallel','clone','errors','nested','cross-nested','retained','retained-clone','repeat','isolates','rollback']:
+for case in ['no-callback','object','owner-direct','thread-local-drop','direct','thread','parallel','clone','errors','nested','cross-nested','retained','retained-clone','repeat','isolates','rollback']:
     run(case,[*runtime,case],cwd=package,timeout=45,marker='PASS generated '+case)
 # A stubbed return must not satisfy the original-object state assertion.
 probe = package/'probe.dart'
