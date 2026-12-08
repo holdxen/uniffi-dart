@@ -1,0 +1,15 @@
+[package]
+name = "greeter_example"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+uniffi = "0.33.0"
+async-trait = "0.1"
+futures = "0.3"
+
+[workspace]
